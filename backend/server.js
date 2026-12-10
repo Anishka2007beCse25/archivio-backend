@@ -61,8 +61,8 @@ app.post('/api/auth/register', async (req, res) => {
 
         const [result] = await db.query(
             `INSERT INTO users (name, username, email, phone, password)
-            VALUES (?, ?, ?, ?, ?)`,
-            [name, username, email, phone, hashedPassword]
+             VALUES (?, ?, ?, ?, ?)`,
+            [name, username, email.trim().toLowerCase(), phone, hashedPassword]
         );
 
         res.status(201).json({
@@ -72,7 +72,7 @@ app.post('/api/auth/register', async (req, res) => {
                 firstName,
                 lastName,
                 username,
-                email,
+                email: email.trim().toLowerCase(),
                 phone
             }
         });
@@ -150,6 +150,219 @@ app.post('/api/auth/login', async (req, res) => {
     }
 });
 
+
+// ============================================
+// USER FOLLOW SYSTEM
+// ============================================
+
+// Get all registered users except the current user
+app.get('/api/users', async (req, res) => {
+    try {
+        const currentUserId = Number(req.query.currentUserId);
+
+        if (!Number.isInteger(currentUserId) || currentUserId <= 0) {
+            return res.status(400).json({
+                message: 'A valid current user ID is required.'
+            });
+        }
+
+        const [users] = await db.query(
+            `SELECT
+                u.id,
+                u.name,
+                u.username,
+                COALESCE(up.bio, '') AS bio,
+                up.profile_image AS profileImage,
+
+                (SELECT COUNT(*)
+                 FROM user_follows
+                 WHERE following_id = u.id) AS followersCount,
+
+                (SELECT COUNT(*)
+                 FROM user_follows
+                 WHERE follower_id = u.id) AS followingCount,
+
+                EXISTS (
+                    SELECT 1
+                    FROM user_follows
+                    WHERE follower_id = ?
+                    AND following_id = u.id
+                ) AS isFollowing
+
+            FROM users u
+            LEFT JOIN user_profiles up ON up.user_id = u.id
+            WHERE u.id != ?
+            ORDER BY u.created_at DESC`,
+            [currentUserId, currentUserId]
+        );
+
+        res.json(users);
+
+    } catch (error) {
+        console.error('Fetch users error:', error);
+
+        res.status(500).json({
+            message: 'Unable to fetch users.'
+        });
+    }
+});
+
+
+// Follow another user
+app.post('/api/follow/:followingId', async (req, res) => {
+    try {
+        const followerId = Number(req.body.followerId);
+        const followingId = Number(req.params.followingId);
+
+        if (
+            !Number.isInteger(followerId) || followerId <= 0 ||
+            !Number.isInteger(followingId) || followingId <= 0
+        ) {
+            return res.status(400).json({
+                message: 'Invalid user IDs.'
+            });
+        }
+
+        if (followerId === followingId) {
+            return res.status(400).json({
+                message: 'You cannot follow yourself.'
+            });
+        }
+
+        const [users] = await db.query(
+            'SELECT id FROM users WHERE id IN (?, ?)',
+            [followerId, followingId]
+        );
+
+        if (users.length !== 2) {
+            return res.status(404).json({
+                message: 'User not found.'
+            });
+        }
+
+        const [existingFollow] = await db.query(
+            `SELECT id FROM user_follows
+             WHERE follower_id = ? AND following_id = ?`,
+            [followerId, followingId]
+        );
+
+        if (existingFollow.length > 0) {
+            return res.status(409).json({
+                message: 'You are already following this user.'
+            });
+        }
+
+        await db.query(
+            `INSERT INTO user_follows (follower_id, following_id)
+             VALUES (?, ?)`,
+            [followerId, followingId]
+        );
+
+        res.status(201).json({
+            message: 'User followed successfully!'
+        });
+
+    } catch (error) {
+        console.error('Follow error:', error);
+
+        res.status(500).json({
+            message: 'Unable to follow user.'
+        });
+    }
+});
+
+
+// Unfollow a user
+app.delete('/api/follow/:followerId/:followingId', async (req, res) => {
+    try {
+        const followerId = Number(req.params.followerId);
+        const followingId = Number(req.params.followingId);
+
+        if (
+            !Number.isInteger(followerId) || followerId <= 0 ||
+            !Number.isInteger(followingId) || followingId <= 0
+        ) {
+            return res.status(400).json({
+                message: 'Invalid user IDs.'
+            });
+        }
+
+        const [result] = await db.query(
+            `DELETE FROM user_follows
+             WHERE follower_id = ? AND following_id = ?`,
+            [followerId, followingId]
+        );
+
+        if (result.affectedRows === 0) {
+            return res.status(404).json({
+                message: 'Follow relationship not found.'
+            });
+        }
+
+        res.json({
+            message: 'User unfollowed successfully!'
+        });
+
+    } catch (error) {
+        console.error('Unfollow error:', error);
+
+        res.status(500).json({
+            message: 'Unable to unfollow user.'
+        });
+    }
+});
+
+
+// Get follower and following counts
+app.get('/api/users/:userId/follow-stats', async (req, res) => {
+    try {
+        const userId = Number(req.params.userId);
+
+        if (!Number.isInteger(userId) || userId <= 0) {
+            return res.status(400).json({
+                message: 'Invalid user ID.'
+            });
+        }
+
+        const [users] = await db.query(
+            'SELECT id FROM users WHERE id = ?',
+            [userId]
+        );
+
+        if (users.length === 0) {
+            return res.status(404).json({
+                message: 'User not found.'
+            });
+        }
+
+        const [stats] = await db.query(
+            `SELECT
+                (SELECT COUNT(*)
+                 FROM user_follows
+                 WHERE following_id = ?) AS followersCount,
+
+                (SELECT COUNT(*)
+                 FROM user_follows
+                 WHERE follower_id = ?) AS followingCount`,
+            [userId, userId]
+        );
+
+        res.json(stats[0]);
+
+    } catch (error) {
+        console.error('Follow stats error:', error);
+
+        res.status(500).json({
+            message: 'Unable to fetch follow statistics.'
+        });
+    }
+});
+
+
+// ============================================
+// ARCHIVE APIs
+// ============================================
+
 // Add media to a user's archive
 app.post('/api/archive', async (req, res) => {
     try {
@@ -170,7 +383,6 @@ app.post('/api/archive', async (req, res) => {
             });
         }
 
-        // Check whether this media already exists
         const [existingMedia] = await db.query(
             'SELECT id FROM media WHERE api_id = ? AND api_source = ?',
             [String(apiId), apiSource]
@@ -181,7 +393,6 @@ app.post('/api/archive', async (req, res) => {
         if (existingMedia.length > 0) {
             mediaId = existingMedia[0].id;
         } else {
-            // Save new media
             const [mediaResult] = await db.query(
                 `INSERT INTO media
                 (api_id, api_source, title, media_type, release_year, poster_url, description)
@@ -200,7 +411,6 @@ app.post('/api/archive', async (req, res) => {
             mediaId = mediaResult.insertId;
         }
 
-        // Add media to the user's archive
         await db.query(
             'INSERT INTO user_archive (user_id, media_id) VALUES (?, ?)',
             [userId, mediaId]
@@ -285,6 +495,11 @@ app.delete('/api/archive/:userId/:mediaId', async (req, res) => {
     }
 });
 
+
+// ============================================
+// REVIEW APIs
+// ============================================
+
 // Add a new review
 app.post('/api/reviews', async (req, res) => {
     try {
@@ -304,7 +519,7 @@ app.post('/api/reviews', async (req, res) => {
 
         const [result] = await db.query(
             `INSERT INTO reviews (user_id, media_id, rating, review_text)
-            VALUES (?, ?, ?, ?)`,
+             VALUES (?, ?, ?, ?)`,
             [userId, mediaId, rating, reviewText.trim()]
         );
 
@@ -382,6 +597,11 @@ app.delete('/api/reviews/:reviewId/:userId', async (req, res) => {
     }
 });
 
+
+// ============================================
+// EXTERNAL MEDIA APIs
+// ============================================
+
 // Get popular movies from TMDB
 app.get('/api/movies/popular', async (req, res) => {
     try {
@@ -411,6 +631,7 @@ app.get('/api/music', async (req, res) => {
         res.status(500).json({ error: error.message });
     }
 });
+
 
 // Start server - Render compatible
 const PORT = process.env.PORT || 5000;
