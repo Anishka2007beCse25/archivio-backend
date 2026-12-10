@@ -61,7 +61,7 @@ app.post('/api/auth/register', async (req, res) => {
 
         const [result] = await db.query(
             `INSERT INTO users (name, username, email, phone, password)
-             VALUES (?, ?, ?, ?, ?)`,
+            VALUES (?, ?, ?, ?, ?)`,
             [name, username, email, phone, hashedPassword]
         );
 
@@ -149,6 +149,7 @@ app.post('/api/auth/login', async (req, res) => {
         });
     }
 });
+
 // Add media to a user's archive
 app.post('/api/archive', async (req, res) => {
     try {
@@ -255,7 +256,7 @@ app.get('/api/archive/:userId', async (req, res) => {
     }
 });
 
- // Remove media from a user's archive
+// Remove media from a user's archive
 app.delete('/api/archive/:userId/:mediaId', async (req, res) => {
     try {
         const { userId, mediaId } = req.params;
@@ -303,7 +304,7 @@ app.post('/api/reviews', async (req, res) => {
 
         const [result] = await db.query(
             `INSERT INTO reviews (user_id, media_id, rating, review_text)
-             VALUES (?, ?, ?, ?)`,
+            VALUES (?, ?, ?, ?)`,
             [userId, mediaId, rating, reviewText.trim()]
         );
 
@@ -352,7 +353,7 @@ app.get('/api/reviews', async (req, res) => {
     }
 });
 
- // Delete a user's own review
+// Delete a user's own review
 app.delete('/api/reviews/:reviewId/:userId', async (req, res) => {
     try {
         const { reviewId, userId } = req.params;
@@ -380,7 +381,6 @@ app.delete('/api/reviews/:reviewId/:userId', async (req, res) => {
         });
     }
 });
-
 
 // Get popular movies from TMDB
 app.get('/api/movies/popular', async (req, res) => {
@@ -412,8 +412,8 @@ app.get('/api/music', async (req, res) => {
     }
 });
 
-// Start server
-const PORT = 5000;
+// Start server - Render compatible
+const PORT = process.env.PORT || 5000;
 
 app.listen(PORT, () => {
     console.log(`Server is running on port ${PORT}`);

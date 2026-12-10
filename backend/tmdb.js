@@ -1,6 +1,6 @@
 import dotenv from 'dotenv';
 
-dotenv.config({ path: './backend/.env' });
+dotenv.config();
 
 export async function getPopularMovies() {
     const response = await fetch(
